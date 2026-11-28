@@ -94,9 +94,9 @@ flowchart LR
     MODEL --> OUT["Sinif: Crop / Weed / Unknown<br/>Emniyet Kapisi: Guven >= %65"]
 ```
 
-### Model Karşılaştırma ve Başarım Tablosu (`V1`, Temiz 281 Benzersiz Görsel)
+### Model Karşılaştırma ve Başarım Tablosu (`V1`, 281 Benzersiz Tarla Görseli)
 
-Ham veri setindeki (`1.300` görsel) kopya/augmentasyon sızıntısı (`%93.8` örtüşme) tekilleştirilerek **281 benzersiz tarla fotoğrafı** (`224` eğitim / `57` ayrık test; `203 crop`, `78 weed`; `34` doğrulanmış etiket düzeltmesi) elde edilmiştir. Tüm modeller aynı sızıntısız bölme, `10×5` tekrarlı katmanlı çapraz doğrulama ve hiç eğitim görmedikleri **300 görsellik dış `CottonWeedID15` (15 yabancı ot türü)** kıyaslaması üzerinde değerlendirilmiştir:
+Kaggle açık kaynaklı ham arşivindeki (`1.300` görüntü) önceden çoğaltılmış kopyalar ayıklanıp `34` hatalı etiket görsel incelemeyle düzeltilerek **281 benzersiz tarla fotoğrafından** oluşan düzenlenmiş veri seti (`224` eğitim / `57` ayrık test; `203 crop`, `78 weed`) elde edilmiştir. Tüm modeller bu temiz bölme, `10×5` tekrarlı katmanlı çapraz doğrulama ve hiç eğitim görmedikleri **300 görsellik dış `CottonWeedID15` (15 yabancı ot türü)** kıyaslaması üzerinde değerlendirilmiştir:
 
 | Algoritma | Parametreler | 10×5 CV Doğruluk (Macro-F1) | Ayrık Test (`57`) | Emniyet Kapısı (`≥0.65`) CV Doğr. | Dış Saha `CottonWeedID15` (`300` ot) |
 | :--- | :--- | :---: | :---: | :---: | :---: |
