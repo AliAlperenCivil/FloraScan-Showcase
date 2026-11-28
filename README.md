@@ -31,7 +31,7 @@ Geleneksel tarımsal mücadelede yabani otlar tüm tarlaya homojen ve aşırı m
 
 FloraScan, mobil kamera aracılığıyla tarladaki bitki örtüsünü anlık olarak analiz eder:
 
-1. **Sınıflandırma:** Bitkinin Kültür Bitkisi (Crop) mi yoksa Yabani Ot (Weed) mu olduğunu %96.91 doğrulukla sınıflandırır.
+1. **Sınıflandırma:** Bitkinin Kültür Bitkisi (Crop) mi yoksa Yabani Ot (Weed) mu olduğunu tekilleştirilmiş ve temizlenmiş tarla veri seti (`281` benzersiz görsel) üzerinde **%95.38** (10×5 tekrarlı çapraz doğrulama) ve **%94.74** (ayrık test) doğrulukla; `%65` güven eşiği üzerindeki kararlarda ise **%100.0** (`52/52`) doğrulukla sınıflandırır.
 2. **Morfolojik Segmentasyon:** Hedef bitki gövdesini çevreleyen dinamik sınırlayıcı kutuyu (Bounding Box) hesaplar.
 3. **Hassas Hedefleme:** Tespit edilen bitki yabani ot ise, bitkinin geometrik ağırlık merkezini çıkararak ilaçlama nozullarının kilitlenebileceği piksel ve normalize koordinatları ($X, Y, nX, nY$) üretir.
 4. **Ekin Koruma Modu:** Tespit edilen bitki bir kültür bitkisi ise, ilaçlama mekanizması bloke edilir (`target_point = null`) ve ekin koruma kalkanı devreye girer.
@@ -73,38 +73,53 @@ Saha koşulları ve doğrudan güneş ışığı altında optimum okunabilirlik 
 
 ## Bilimsel ve Mühendislik Yaklaşımı
 
-### 9 Boyutlu Hibrit Öznitelik Vektörü
+### 9 Boyutlu Hibrit Öznitelik Vektörü (`V1` — Bitki Maskeli Renk + 4 Yönlü GLCM)
 
-Yüksek bellek tüketimine ve mobil cihazlarda aşırı ısınmaya yol açan derin öğrenme mimarileri yerine, yaprak morfolojisini ve dokusunu doğrudan modelleyen 9 boyutlu hibrit bir matematiksel öznitelik vektörü geliştirilmiştir:
+Yüksek bellek tüketimine ve uç cihazlarda aşırı ısınmaya yol açan derin öğrenme mimarileri yerine, yaprak morfolojisini ve dokusunu doğrudan modelleyen 9 boyutlu hibrit bir matematiksel öznitelik vektörü geliştirilmiştir. Arka plan (toprak rengi) ezberini önlemek için HSV renk ortalamaları yalnızca yeşil bitki maskesi (`mask > 0`) içinden hesaplanır; GLCM doku metrikleri ise kamera açısı değişmezliği için 4 ana yönün (`0°, 45°, 90°, 135°`) ortalamasını alır:
 
-$$\vec{V} = [H_{mean}, S_{mean}, V_{mean}, Green_{ratio}, Contours, Area, Contrast_{GLCM}, Homogeneity_{GLCM}, HOG_{mean}]$$
+$$\vec{V} = [H_{mean}^{(plant)}, S_{mean}^{(plant)}, V_{mean}^{(plant)}, Green_{ratio}, Contours, Area, Contrast_{GLCM-4dir}, Homogeneity_{GLCM-4dir}, HOG_{mean}]$$
 
 ```mermaid
 flowchart LR
-    IMG["Girdi Goruntusu<br/>(128x128 Piksel)"] --> PRE["Renk ve Uzay Donusumu<br/>(HSV + Gri Seviye)"]
+    IMG["Girdi Goruntusu<br/>(1:1 Merkez Kesit -> 128x128)"] --> PRE["Renk ve Uzay Donusumu<br/>(HSV + Gri Seviye + Yesil Maske)"]
     
-    PRE --> F1["1-3. HSV Renk Ortalamalari<br/>[H_mean, S_mean, V_mean]"]
-    PRE --> F2["4. Yesil Maske Alan Orani<br/>[Green Ratio]"]
+    PRE --> F1["1-3. Bitki Maskeli HSV Renk<br/>[H_mean, S_mean, V_mean] (mask > 0)"]
+    PRE --> F2["4. Yesil Maske Alan Orani<br/>[Green Ratio] (< %3 -> unknown)"]
     PRE --> F3["5-6. Morfolojik Kontur ve Alan<br/>[Contours, Area]"]
-    PRE --> F4["7-8. GLCM Doku Analizi<br/>[Contrast, Homogeneity]"]
+    PRE --> F4["7-8. 4 Yonlu GLCM Doku<br/>[Contrast, Homogeneity]"]
     PRE --> F5["9. HOG Gradyan Kenar Histogrami<br/>[HOG Mean]"]
     
-    F1 & F2 & F3 & F4 & F5 --> VEC["9 BOYUTLU HIBRIT VEKTOR"]
-    VEC --> MODEL["Random Forest Siniflandirici<br/>(n_estimators=200, max_depth=10)"]
-    MODEL --> OUT["Sinif: Crop / Weed / Unknown<br/>Guven Skoru: %0 - %100"]
+    F1 & F2 & F3 & F4 & F5 --> VEC["9 BOYUTLU V1 HIBRIT VEKTOR"]
+    VEC --> MODEL["Random Forest Siniflandirici<br/>(200 agac, max_depth=10, 5.408 dugum)"]
+    MODEL --> OUT["Sinif: Crop / Weed / Unknown<br/>Emniyet Kapisi: Guven >= %65"]
 ```
 
-### Model Karşılaştırma ve Başarım Tablosu
+### Model Karşılaştırma ve Başarım Tablosu (`V1`, Temiz 281 Benzersiz Görsel)
 
-| Algoritma | Parametreler | Test Doğruluğu | Çıkarım Karakteristiği |
-| :--- | :--- | :--- | :--- |
-| **Random Forest (Seçilen)** | `n_estimators=200, max_depth=10` | **%96.91** | **En yüksek genelleme, mikrosaniyeler mertebesinde çıkarım süresi, aşırı öğrenmeye karşı direnç.** |
-| **Gradient Boosting (GBDT)** | `n_estimators=150, lr=0.1, max_depth=3` | %94.98 | Yüksek doğruluk; sıralı ağaç yapısı nedeniyle daha uzun çıkarım süresi. |
-| **Lojistik Regresyon** | `max_iter=1000` | %88.42 | Doğrusal sınır; karmaşık yaprak dokusu ve ışık değişimlerinde sınırlı başarım. |
-| **Destek Vektör Makineleri (SVM)** | `RBF Kernel, C=10, gamma='scale'` | %86.49 | Doğrusal olmayan karar sınırı; ölçeklenmemiş öznitelik uzayında daha düşük ayrım. |
+Ham veri setindeki (`1.300` görsel) kopya/augmentasyon sızıntısı (`%93.8` örtüşme) tekilleştirilerek **281 benzersiz tarla fotoğrafı** (`224` eğitim / `57` ayrık test; `203 crop`, `78 weed`; `34` doğrulanmış etiket düzeltmesi) elde edilmiştir. Tüm modeller aynı sızıntısız bölme, `10×5` tekrarlı katmanlı çapraz doğrulama ve hiç eğitim görmedikleri **300 görsellik dış `CottonWeedID15` (15 yabancı ot türü)** kıyaslaması üzerinde değerlendirilmiştir:
 
-* **5-Katlı Çapraz Doğrulama (5-Fold Cross Validation):** %96.64 kararlı doğruluk (OOB tahmini: %97.21, Eğitim seti: %99.81).
-* **Model Dosya Boyutu:** Yalnızca 1.7 MB (`flora_model.joblib`), bulut ve uç cihazlarda anlık bellek yükleme imkanı.
+| Algoritma | Parametreler | 10×5 CV Doğruluk (Macro-F1) | Ayrık Test (`57`) | Emniyet Kapısı (`≥0.65`) CV Doğr. | Dış Saha `CottonWeedID15` (`300` ot) |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **Random Forest (Seçilen)** | `n_estimators=200, max_depth=10` | **%95.38 ± 2.83 (%93.97)** | **%94.74** (`54/57`, Crop Rec `%100`) | **%98.29** (`%8.4 unknown`) | **%66.0** (`198/300`) |
+| **Gradient Boosting (GBDT)** | `n_estimators=150, lr=0.1, max_depth=3` | %94.56 ± 2.86 (%93.05) | %96.49 (`55/57`) | %95.51 (`%1.9 unknown`, aşırı özgüvenli) | %59.3 (`178/300`) |
+| **Lojistik Regresyon** | `max_iter=1000` | %91.49 ± 3.09 (%88.89) | %91.23 (`52/57`) | %93.40 (`%5.8 unknown`) | %53.0 (`159/300`) |
+| **Destek Vektör Makineleri (SVM)** | `RBF Kernel, C=10, gamma='scale'` | %81.14 ± 3.88 (%77.37) | %84.21 (`48/57`) | N/A | %37.7 (`113/300`) |
+
+* **Ekin Koruma ve Güvenli Karar:** Seçilen `V1` Random Forest modeli ayrık test setinde `%100.0` kültür bitkisi koruma (`41/41`) ve `≥ 0.65` güven eşiğinde **`%100.0` doğruluk (`52/52`, `%8.8 unknown`)** sağlar (Eğitim 5-Katlı CV: `%93.76`, OOB: `%94.20`).
+* **Toprak Rengi Ezberine Karşı Dayanıklılık:** Bitki maskeli `V1` öznitelikleri, toprak tonunu sınıflar arası takas eden (`hue_class_swap`) karşı-olgusal stres testinde karar sapmasını `%12.3`'ten **`%0.0` (`0/57`)** düzeyine indirmiş ve dış `CottonWeedID15` yabani ot yakalama oranını `%44.0`'dan **`%66.0`**'a (+22.0 puan, kesin McNemar `p < 0.0001`) yükseltmiştir.
+* **Kompakt Model Boyutu:** Yalnızca **`~514 KB`** (`flora_model.joblib`, `scikit-learn==1.4.2`, `200` ağaç, `5.408` düğüm) — bulut ve kenar cihazlarda düşük bellek tüketimi.
+
+### Kenar Bilişim Gecikme Ölçümleri (Raspberry Pi 4B — Faz 1)
+
+Güncel `V1` + 4 yönlü GLCM boru hattı, **Raspberry Pi 4 Model B (4 GB RAM, 64-bit Debian, `scikit-learn 1.4.2`)** ve **Logitech C310 USB kamera (`640×480`)** üzerinde gerçek donanım kıyaslamasına tabi tutulmuştur (`throttled=0x0`, sıcaklık `43.3°C → 48.2°C`):
+
+| Ölçüm Modu | Uçtan Uca Ortalama (ms) | Std. Sapma / P95 | Teorik Hız | Aşama Dağılımı (Ortalama) |
+| :--- | :---: | :---: | :---: | :--- |
+| **Sürekli Akış USB (`30` iterasyon)** | **87.71 ms** | `± 2.44 ms` / `89.02 ms` | **11.40 FPS** | Capture `1.70` · Ön İşleme & BBox `13.27` · 4-Yön GLCM `40.03` · HOG `8.73` · RF `21.09 ms` |
+| **Soğuk Başlangıç USB (`20` iterasyon)** | **923.08 ms** | `± 18.99 ms` / `973.56 ms` | **1.08 FPS** | Kamera el sıkışması `833.81` · Ön İşleme `15.29` · Öznitelik `53.50` · RF `20.44 ms` |
+| **Statik Görsel (`30` iterasyon)** | **85.89 ms** | `± 1.19 ms` / `89.05 ms` | **11.64 FPS** | Disk okuma `4.71` · Ön İşleme `9.88` · GLCM `40.63` · HOG `8.49` · RF `20.41 ms` |
+
+> *Not: Mevcut fazda (Faz 1) görüntü işleme, öznitelik çıkarımı, mobil bulut API ve Raspberry Pi 4B kenar çıkarım başarımı doğrulanmıştır. Otonom şasi, selenoid valf ve saha püskürtme entegrasyonu Faz 2 (gelecek çalışma) kapsamındadır.*
 
 ---
 
@@ -129,11 +144,11 @@ sequenceDiagram
     Note over APP: Gorsel Boyutlandirma ve Sikistirma (1024x1024 JPEG)
     APP->>API: POST /predict (Multipart + Bearer JWT, 50s Timeout)
     API->>AUTH: JWT Dogrulama (user_id)
-    API->>CV: extract_features_from_array()
-    CV-->>API: 9 Boyutlu Oznitelik Vektoru
-    API->>ML: predict_plant()
+    API->>CV: center_square_crop() + extract_features_from_array() (V1)
+    CV-->>API: 9 Boyutlu V1 Oznitelik Vektoru
+    API->>ML: predict_plant() (green_ratio >= %3 & guven >= %65 kapilari)
     ML-->>API: Sinif (crop/weed/unknown) ve Guven Skoru
-    API->>CV: compute_bounding_box()
+    API->>CV: compute_bounding_box() (orijinal goruntu koordinatlarinda)
     CV-->>API: Sinir Kutusu Koordinatlari (x, y, w, h)
     
     alt Weed (Yabani Ot)
@@ -165,7 +180,7 @@ sequenceDiagram
 | **Görsel Depolama** | Supabase Storage (Private Bucket) | WebP tam görsel/thumbnail saklama ve 1 saatlik `signed URL` üretimi |
 | **Veritabanı** | Supabase (PostgreSQL 15) | Kullanıcıya izole tarama telemetrisi, Supavisor IPv4 Pooler, RLS güvenliği |
 | **Bilgisayarlı Görü** | `opencv-python-headless`, `scikit-image` | Renk dönüşümleri, morfolojik filtreleme, GLCM, HOG analizi |
-| **Makine Öğrenmesi** | `scikit-learn`, `joblib`, `numpy` | Random Forest sınıflandırma ve tensör işlemleri |
+| **Makine Öğrenmesi** | `scikit-learn==1.4.2`, `joblib`, `numpy` | Random Forest (`V1`) sınıflandırma, PC–Pi sürüm paritesi ve vektör işlemleri |
 
 ---
 
